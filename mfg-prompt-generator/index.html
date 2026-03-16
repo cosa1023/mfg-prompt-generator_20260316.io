@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>製造流程圖 Prompt 產生器 v2</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #0a0c18; color: #e2e8f0; min-height: 100vh; }
+        .bg-dark-panel { background-color: #13152a; border: 1px solid #252840; }
+        .bg-editor { background-color: #0d0e1c; }
+        .custom-scrollbar::-webkit-scrollbar { width: 5px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #13152a; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #3b82f6; border-radius: 10px; }
+        .section-header { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #64748b; margin-bottom: .5rem; display: block; }
+        .prompt-output { font-family: 'Fira Code', monospace; font-size: 11px; line-height: 1.75; color: #93c5fd; }
+        .lane-badge { font-size: 9px; padding: 3px 10px; border-radius: 99px; font-weight: 700; letter-spacing: .06em; cursor: pointer; border: 1px solid; transition: all .15s; }
+        .step-pill { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 6px;
+                     border: 1px solid #252840; font-size: 10px; cursor: pointer; transition: all .15s; background: #0d0e1c; color: #94a3b8; }
+        .step-pill:hover { border-color: #3b82f6; color: #bfdbfe; }
+        .step-pill.active { background: #1d4ed8; color: #fff; border-color: #3b82f6; box-shadow: 0 0 10px rgba(59,130,246,.25); }
+        .step-pill .pill-num { font-size: 9px; background: rgba(255,255,255,.1); border-radius: 4px; padding: 0 4px; }
+        select, input[type=text], textarea {
+            background-color: #0d0e1c; border: 1px solid #252840; color: #e2e8f0;
+            border-radius: 8px; padding: 8px 12px; font-size: 12px; outline: none; width: 100%; transition: border .2s;
+        }
+        select:focus, input[type=text]:focus, textarea:focus { border-color: #3b82f6; }
+        .glow-blue { box-shadow: 0 0 20px rgba(59,130,246,.15); }
+        .qc-pass.active { background: #14532d !important; border-color: #22c55e !important; color: #bbf7d0 !important; }
+        .qc-ng.active   { background: #7f1d1d !important; border-color: #ef4444 !important; color: #fecaca !important; }
+        .qc-mes.active  { background: #1e3a5f !important; border-color: #60a5fa !important; color: #bfdbfe !important; }
+    </style>
+</head>
+<body class="p-4 md:p-6">
+<div class="max-w-7xl mx-auto">
+
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-3">
+        <div>
+            <h1 class="text-xl font-bold text-white flex items-center gap-2">
+                <i class="fas fa-industry text-blue-500"></i>
+                製造流程圖 Prompt 產生器
+                <span class="text-xs bg-blue-900/60 text-blue-300 px-2 py-0.5 rounded-full border border-blue-700/50 ml-1">v2 · Gemini / Grok</span>
+            </h1>
+            <p class="text-[11px] text-slate-500 mt-0.5">參考 SMT &amp; BLT / EOL / Assembly 產線規格，生成符合廠務視覺規範的 AI 流程圖指令</p>
+        </div>
+        <button onclick="clearAll()" class="px-4 py-2 bg-slate-800 hover:bg-red-900/30 text-slate-400 rounded-lg transition text-xs border border-slate-700">
+            <i class="fas fa-undo-alt mr-1"></i>重置
+        </button>
+    </header>
+
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+
+        <!-- ===== LEFT PANEL ===== -->
+        <div class="xl:col-span-5 space-y-4">
+
+            <!-- 基本資訊 -->
+            <div class="bg-dark-panel rounded-xl p-5">
+                <span class="section-header"><i class="fas fa-cube mr-1 text-blue-500"></i>基本資訊</span>
+                <div class="space-y-3">
+                    <div>
+                        <span class="section-header">產品名稱</span>
+                        <input type="text" id="product-name" oninput="updateOutput()" placeholder="例：RFHM Transceiver Module / Smart Watch">
+                    </div>
+                    <div>
+                        <span class="section-header">補充說明（PCB層數、外觀、材質…）</span>
+                        <textarea id="product-desc" oninput="updateOutput()" placeholder="例：4-layer PCB, aluminum housing, IP67 rated, BGA chip on top side" class="resize-none h-14"></textarea>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <span class="section-header">版面方向</span>
+                            <select id="layout-dir" onchange="updateOutput()">
+                                <option value="horizontal-snake">雙層蛇形（參考圖1）</option>
+                                <option value="two-row">上下兩排（參考圖2）</option>
+                                <option value="horizontal-single">單排水平左→右</option>
+                            </select>
+                        </div>
+                        <div>
+                            <span class="section-header">色彩主題</span>
+                            <select id="color-theme" onchange="updateOutput()">
+                                <option value="blue-pro">藍色漸層（廠務標準）</option>
+                                <option value="dark-tech">深色科技感</option>
+                                <option value="clean-white">白底簡報風</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 流程段 Lane -->
+            <div class="bg-dark-panel rounded-xl p-5">
+                <div class="flex justify-between items-center mb-3">
+                    <span class="section-header mb-0"><i class="fas fa-layer-group mr-1 text-blue-400"></i>流程段 (Lane) &amp; 站點</span>
+                    <span class="text-[10px] text-slate-600">點擊切換產線段</span>
+                </div>
+                <div id="lane-tabs" class="flex flex-wrap gap-1.5 mb-3"></div>
+                <div id="step-area" class="max-h-[300px] overflow-y-auto pr-1 custom-scrollbar"></div>
+            </div>
+
+            <!-- 品質判斷點 -->
+            <div class="bg-dark-panel rounded-xl p-5">
+                <span class="section-header"><i class="fas fa-check-circle mr-1 text-green-400"></i>品質判斷點 &amp; 迴路標示</span>
+                <div id="qc-tags" class="flex flex-wrap gap-2"></div>
+            </div>
+
+            <!-- 視覺強調元素 -->
+            <div class="bg-dark-panel rounded-xl p-5">
+                <span class="section-header"><i class="fas fa-paint-brush mr-1 text-purple-400"></i>視覺強調元素</span>
+                <div id="visual-tags" class="flex flex-wrap gap-2"></div>
+            </div>
+
+            <!-- 圖片上傳 -->
+            <div class="bg-dark-panel rounded-xl p-5">
+                <span class="section-header"><i class="fas fa-image mr-1 text-yellow-400"></i>產品參考圖（選填）</span>
+                <div id="upload-area" class="relative border-2 border-dashed border-slate-700 rounded-lg flex flex-col items-center justify-center py-4 gap-2 hover:border-blue-500 transition cursor-pointer" onclick="document.getElementById('image-input').click()">
+                    <input type="file" id="image-input" class="hidden" accept="image/*" onchange="handleImage(this)">
+                    <img id="image-preview" class="hidden w-full max-h-28 object-contain rounded-md">
+                    <div id="upload-placeholder" class="text-center">
+                        <i class="fas fa-cloud-upload-alt text-2xl text-slate-600"></i>
+                        <p class="text-[11px] text-slate-500 mt-1">點擊上傳產品圖片</p>
+                    </div>
+                    <button id="remove-img" onclick="event.stopPropagation();removeImage()" class="hidden absolute top-2 right-2 bg-red-600/80 px-2 py-1 rounded text-xs text-white hover:bg-red-600">
+                        <i class="fas fa-trash-alt"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== RIGHT PANEL ===== -->
+        <div class="xl:col-span-7 flex flex-col gap-4">
+
+            <!-- AI 目標 + 複製 -->
+            <div class="bg-dark-panel rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div class="flex items-center gap-3 flex-wrap">
+                    <span class="section-header mb-0">目標 AI：</span>
+                    <label class="flex items-center gap-1 text-xs cursor-pointer"><input type="radio" name="ai-target" value="gemini" checked onchange="updateOutput()" class="accent-blue-500"> Gemini</label>
+                    <label class="flex items-center gap-1 text-xs cursor-pointer"><input type="radio" name="ai-target" value="grok" onchange="updateOutput()" class="accent-purple-500"> Grok</label>
+                    <label class="flex items-center gap-1 text-xs cursor-pointer"><input type="radio" name="ai-target" value="midjourney" onchange="updateOutput()" class="accent-pink-500"> Midjourney</label>
+                    <label class="flex items-center gap-1 text-xs cursor-pointer"><input type="radio" name="ai-target" value="dalle" onchange="updateOutput()" class="accent-green-500"> DALL·E</label>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="copyPrompt('en')" class="px-4 py-2 bg-blue-700 hover:bg-blue-600 text-white rounded-lg font-bold text-xs transition shadow">
+                        <i class="fas fa-copy mr-1"></i>複製 EN
+                    </button>
+                    <button onclick="copyPrompt('zh')" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg font-bold text-xs transition">
+                        <i class="fas fa-copy mr-1"></i>複製 中文
+                    </button>
+                </div>
+            </div>
+
+            <!-- 英文 Prompt -->
+            <div class="bg-dark-panel rounded-xl overflow-hidden flex flex-col glow-blue" style="flex:1">
+                <div class="px-5 py-3 bg-slate-800/60 border-b border-slate-700 flex justify-between items-center">
+                    <span class="text-xs font-semibold text-blue-300 uppercase tracking-widest">English Prompt</span>
+                    <span id="token-count" class="text-[10px] text-slate-500">0 chars</span>
+                </div>
+                <div class="p-5 bg-editor overflow-y-auto custom-scrollbar" style="min-height:280px;max-height:420px;">
+                    <pre id="prompt-en" class="prompt-output whitespace-pre-wrap"></pre>
+                </div>
+            </div>
+
+            <!-- 中文說明版本 -->
+            <div class="bg-dark-panel rounded-xl overflow-hidden flex flex-col">
+                <div class="px-5 py-3 bg-slate-800/60 border-b border-slate-700">
+                    <span class="text-xs font-semibold text-slate-400 uppercase tracking-widest">中文版（供確認 / 傳給有支援中文的 AI）</span>
+                </div>
+                <div class="p-5 bg-editor overflow-y-auto custom-scrollbar" style="max-height:200px;">
+                    <pre id="prompt-zh" class="whitespace-pre-wrap text-slate-400" style="font-size:11px;line-height:1.8;"></pre>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="fixed bottom-8 left-1/2 -translate-x-1/2 bg-blue-600 text-white px-8 py-3 rounded-full shadow-2xl opacity-0 transition-all duration-300 z-50 pointer-events-none font-bold text-sm"></div>
+
+<script>
+// =====================================================
+// DATA
+// =====================================================
+const LANES = [
+    {
+        id: "smt", zh: "SMT & BLT",
+        color: "bg-blue-900/70 text-blue-200 border-blue-600",
+        steps: [
+            { zh: "PCB 入庫 / Barcode 掃描", en: "PCB Loading & Barcode Scan from Warehouse" },
+            { zh: "PCB 清潔 (PLASMA)", en: "PLASMA Cleaning" },
+            { zh: "鋼網印刷 (SPP / Solder Paste)", en: "Solder Paste Printing (SPP)" },
+            { zh: "SPI 錫膏檢測", en: "Solder Paste Inspection (SPI)" },
+            { zh: "高速貼片", en: "High Speed Component Mounting" },
+            { zh: "多頭精密貼片", en: "Multiple Precision Mounting" },
+            { zh: "Pre-2D AOI 貼片後檢測", en: "Pre-2D AOI Inspection (post-placement)" },
+            { zh: "迴焊爐 (Vacuum Reflow)", en: "Vacuum Reflow Oven" },
+            { zh: "冷卻緩衝堆疊機", en: "Cooling Buffer Stacker" },
+            { zh: "Post-2D AOI 焊後檢測", en: "Post-2D AOI Inspection (post-reflow)" },
+            { zh: "三軌輸送系統", en: "Tri-track Conveyor System" },
+            { zh: "2D AXI X-Ray 檢測", en: "2D AXI X-Ray Inspection" },
+            { zh: "ICT 電路測試", en: "ICT In-Circuit Test" },
+            { zh: "去板 / De-Panel", en: "De-Panel Separation & Clean" },
+            { zh: "PCBA 除塵清潔", en: "PCBA Dust Cleaning" }
+        ]
+    },
+    {
+        id: "module", zh: "Module Assy",
+        color: "bg-teal-900/70 text-teal-200 border-teal-600",
+        steps: [
+            { zh: "SPARK 模組組裝 (MES)", en: "SPARK Module Assembly (MES tracked)" },
+            { zh: "TRANSCEIVER 模組組裝 (MES)", en: "TRANSCEIVER Module Assembly (MES tracked)" },
+            { zh: "FCT 板級功能測試", en: "FCT PCBA Board-Level Functional Test" },
+            { zh: "Main PCBA 組裝 & 鎖螺絲 (A01)", en: "Main PCBA Assembly & Screwing — Checkpoint A01" },
+            { zh: "Main Case 外殼組裝 (A02)", en: "Main Case Assembly — Checkpoint A02" }
+        ]
+    },
+    {
+        id: "eol", zh: "EOL Test",
+        color: "bg-orange-900/70 text-orange-200 border-orange-600",
+        steps: [
+            { zh: "EOL 起點 (EOL Start)", en: "EOL Start — Manual loading into EOL fixture" },
+            { zh: "隨機震動老化 (Burn-in)", en: "Burn-In with Random Vibration Test" },
+            { zh: "EOL 終測 (Auto EOL Test)", en: "EOL End-of-Line Automated Test Station" },
+            { zh: "標籤雷雕 & IO Pin 檢查", en: "Label Laser Engraving & IO Pins Inspection" }
+        ]
+    },
+    {
+        id: "safelaunch", zh: "Safe Launch",
+        color: "bg-green-900/70 text-green-200 border-green-600",
+        steps: [
+            { zh: "功能性目視檢查 (Functional Inspection)", en: "Functional Inspection" },
+            { zh: "CTF / 外觀檢查 (Cosmetic Inspection)", en: "CTF / Cosmetic Inspection" },
+            { zh: "標籤雷雕 & CCD 驗證", en: "Label Laser Engraving & CCD Verification" }
+        ]
+    },
+    {
+        id: "packing", zh: "Packing",
+        color: "bg-violet-900/70 text-violet-200 border-violet-600",
+        steps: [
+            { zh: "重量機 (Checkweigher)", en: "Checkweigher / Weight Machine" },
+            { zh: "包裝 (Packing)", en: "Product Packing" },
+            { zh: "箱型機 (Box Format Machine)", en: "Box Format Machine" },
+            { zh: "FIH 自動折箱", en: "FIH Auto Folding Carton Machine" },
+            { zh: "FIH 自動打帶", en: "FIH Auto Tapping / Strapping Machine" },
+            { zh: "Shipping 出貨區", en: "Shipping Area / Dispatch" }
+        ]
+    }
+];
+
+const QC_OPTIONS = [
+    { zh: "OK / Pass 綠色通過箭頭", en: "OK / Pass green checkmark arrows between each station", cat: "pass" },
+    { zh: "NG / NOK 紅色退件標示", en: "NG / NOK red rejection markers at test stations", cat: "ng" },
+    { zh: "Failure Verification Close Loop 橘色虛線迴路", en: "Failure Verification Close Loop: orange dashed return-loop arrow arching back over the entire process lane", cat: "ng" },
+    { zh: "FA Process 失效分析迴路方塊", en: "FA (Failure Analysis) Process box — NG cabinet return loop from final inspection back to SMT", cat: "ng" },
+    { zh: "NG Cabinet 暫存區", en: "NG Cabinet holding-area boxes at each major test station exit", cat: "ng" },
+    { zh: "MES 系統標籤（每段）", en: "MES (Manufacturing Execution System) small badge labels affixed to each process segment banner", cat: "mes" },
+    { zh: "SPC 統計製程管制標籤", en: "SPC (Statistical Process Control) label below SPI and AOI stations", cat: "mes" },
+    { zh: "Scrap 報廢出口箭頭", en: "Scrap exit branch arrow pointing out of the NG return loop", cat: "ng" }
+];
+
+const VISUAL_OPTIONS = [
+    { zh: "大型藍色蛇形導覽箭頭", en: "Large bold blue serpentine chevron arrows as lane dividers — same style as a factory floor plan with fish-tail U-turn connectors" },
+    { zh: "輸送帶線條連接所有工站", en: "Continuous conveyor belt lines connecting all workstations within each lane" },
+    { zh: "設備機台等距 3D 圖示", en: "Isometric-style equipment icons at each station: SMT pick-and-place machine, reflow oven, AOI scanner, ICT tester, conveyor" },
+    { zh: "AGV 自動搬運車路徑", en: "AGV (Automated Guided Vehicle) dotted path lines on the factory floor between lanes" },
+    { zh: "Tape-on-reel 物料人工上料說明", en: "Tape-on-reel parts feeding annotation box with stick-figure operator manually loading component feeders" },
+    { zh: "Trolley 料車 (PCB 搬運)", en: "Trolley/cart icon with arrow from Warehouse block representing PCB feeding" },
+    { zh: "操作員人形圖示 (手動站)", en: "Human operator silhouette icons positioned at manual assembly and loading stations" },
+    { zh: "Warehouse 起始方塊 (右上角綠色)", en: "Warehouse start block in top-right corner with bright green fill and bold label" },
+    { zh: "產品 3D 實物圖插入圖表", en: "3D product render / photograph thumbnail embedded beside the EOL or Assembly section" },
+    { zh: "A01 / A02 組裝里程碑標記", en: "Assembly milestone diamond markers labeled A01 and A02 at handover checkpoints" },
+    { zh: "流程段標題大字斜體", en: "Large bold italic section title text for each lane (e.g. 'SMT & BLT Process', 'EOL Test Process', 'Safe Launch Process', 'Packing Process')" },
+    { zh: "Auto carrier return flow line (2nd PCB side)", en: "Auto carrier return flow line label for second PCB side SMT loop" }
+];
+
+// State
+let activeLane = "smt";
+let selectedSteps = {};
+let selectedQC   = new Set(["OK / Pass 綠色通過箭頭","NG / NOK 紅色退件標示","Failure Verification Close Loop 橘色虛線迴路","MES 系統標籤（每段）","Scrap 報廢出口箭頭"]);
+let selectedViz  = new Set(["大型藍色蛇形導覽箭頭","輸送帶線條連接所有工站","設備機台等距 3D 圖示","流程段標題大字斜體"]);
+
+LANES.forEach(l => { selectedSteps[l.id] = new Set(l.steps.map(s => s.zh)); });
+
+// =====================================================
+// RENDER
+// =====================================================
+function init() {
+    renderLaneTabs();
+    renderStepArea();
+    renderQCTags();
+    renderVisualTags();
+    updateOutput();
+}
+
+function renderLaneTabs() {
+    document.getElementById('lane-tabs').innerHTML = LANES.map(lane => {
+        const count = selectedSteps[lane.id].size;
+        const total = lane.steps.length;
+        const isActive = activeLane === lane.id;
+        return `<button onclick="setLane('${lane.id}')"
+            class="lane-badge ${isActive ? lane.color : 'bg-slate-800/50 text-slate-500 border-slate-700 hover:text-slate-300'}">
+            ${lane.zh} <span class="opacity-60 ml-0.5">${count}/${total}</span>
+        </button>`;
+    }).join('');
+}
+
+function renderStepArea() {
+    const lane = LANES.find(l => l.id === activeLane);
+    document.getElementById('step-area').innerHTML = `
+        <div class="flex justify-between items-center mb-2">
+            <span class="text-[10px] text-slate-500">${lane.zh} — 站點選取（依序排列）</span>
+            <div class="flex gap-3">
+                <button onclick="selectAllInLane('${lane.id}')" class="text-[10px] text-blue-400 hover:text-blue-300">全選</button>
+                <button onclick="clearLane('${lane.id}')" class="text-[10px] text-slate-500 hover:text-red-400">清除</button>
+            </div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+            ${lane.steps.map((step, i) => `
+                <button data-lane="${lane.id}" data-zh="${step.zh.replace(/"/g,'&quot;')}"
+                    onclick="toggleStep('${lane.id}','${step.zh.replace(/'/g,"&#39;")}')"
+                    class="step-pill ${selectedSteps[lane.id].has(step.zh) ? 'active' : ''}">
+                    <span class="pill-num">${i+1}</span>${step.zh}
+                </button>`).join('')}
+        </div>`;
+}
+
+function renderQCTags() {
+    document.getElementById('qc-tags').innerHTML = QC_OPTIONS.map(item => {
+        const active = selectedQC.has(item.zh);
+        const cls = `qc-${item.cat}`;
+        return `<button onclick="toggleQC('${item.zh.replace(/'/g,"&#39;")}')"
+            class="step-pill ${cls} ${active ? 'active' : ''}">${item.zh}</button>`;
+    }).join('');
+}
+
+function renderVisualTags() {
+    document.getElementById('visual-tags').innerHTML = VISUAL_OPTIONS.map(item => {
+        const active = selectedViz.has(item.zh);
+        return `<button onclick="toggleViz('${item.zh.replace(/'/g,"&#39;")}')"
+            class="step-pill ${active ? 'active' : ''}">${item.zh}</button>`;
+    }).join('');
+}
+
+// =====================================================
+// TOGGLE
+// =====================================================
+function setLane(id) { activeLane = id; renderLaneTabs(); renderStepArea(); }
+
+function toggleStep(laneId, zh) {
+    if (selectedSteps[laneId].has(zh)) selectedSteps[laneId].delete(zh);
+    else selectedSteps[laneId].add(zh);
+    renderLaneTabs(); renderStepArea(); updateOutput();
+}
+
+function selectAllInLane(id) {
+    LANES.find(l=>l.id===id).steps.forEach(s=>selectedSteps[id].add(s.zh));
+    renderLaneTabs(); renderStepArea(); updateOutput();
+}
+
+function clearLane(id) {
+    selectedSteps[id].clear();
+    renderLaneTabs(); renderStepArea(); updateOutput();
+}
+
+function toggleQC(zh) {
+    if (selectedQC.has(zh)) selectedQC.delete(zh); else selectedQC.add(zh);
+    renderQCTags(); updateOutput();
+}
+
+function toggleViz(zh) {
+    if (selectedViz.has(zh)) selectedViz.delete(zh); else selectedViz.add(zh);
+    renderVisualTags(); updateOutput();
+}
+
+// =====================================================
+// IMAGE
+// =====================================================
+function handleImage(input) {
+    if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = e => {
+            document.getElementById('image-preview').src = e.target.result;
+            document.getElementById('image-preview').classList.remove('hidden');
+            document.getElementById('upload-placeholder').classList.add('hidden');
+            document.getElementById('remove-img').classList.remove('hidden');
+            updateOutput();
+        };
+        reader.readAsDataURL(input.files[0]);
+    }
+}
+function removeImage() {
+    document.getElementById('image-input').value = "";
+    document.getElementById('image-preview').classList.add('hidden');
+    document.getElementById('upload-placeholder').classList.remove('hidden');
+    document.getElementById('remove-img').classList.add('hidden');
+    updateOutput();
+}
+
+// =====================================================
+// PROMPT BUILD
+// =====================================================
+function getAI() { return document.querySelector('input[name="ai-target"]:checked').value; }
+
+function buildEN() {
+    const product  = document.getElementById('product-name').value.trim() || "[Target Product]";
+    const desc     = document.getElementById('product-desc').value.trim();
+    const layout   = document.getElementById('layout-dir').value;
+    const theme    = document.getElementById('color-theme').value;
+    const hasImage = !document.getElementById('image-preview').classList.contains('hidden');
+    const ai       = getAI();
+
+    const laneBlocks = LANES.map(lane => {
+        const steps = lane.steps.filter(s => selectedSteps[lane.id].has(s.zh)).map(s => s.en);
+        return steps.length ? { name: lane.zh, steps } : null;
+    }).filter(Boolean);
+
+    const qcList  = QC_OPTIONS.filter(q => selectedQC.has(q.zh)).map(q => q.en);
+    const vizList = VISUAL_OPTIONS.filter(v => selectedViz.has(v.zh)).map(v => v.en);
+
+    const layoutDesc = {
+        "horizontal-snake": `two-row serpentine (snake) layout: the TOP ROW flows from RIGHT → LEFT ending at the left edge; a large U-turn arrow on the LEFT side connects it to the BOTTOM ROW which flows from LEFT → RIGHT. This creates a single continuous flow path that wraps around like a factory conveyor snake — exactly as seen in professional SMT facility floor plans.`,
+        "two-row": `two PARALLEL horizontal rows: the UPPER ROW is the SMT Auto Process (right → left), the LOWER ROW is the Assembly / EOL Process (left → right), connected on the right side by a vertical return carrier flow line labeled "Auto carrier return flow line".`,
+        "horizontal-single": `single horizontal row flowing strictly LEFT → RIGHT across the full diagram width.`
+    }[layout];
+
+    const colorDesc = {
+        "blue-pro":    "vibrant blue gradient background (deep ocean blue #0a3d6b fading to sky blue #1a6aad), white/light-gray station boxes with subtle drop shadows, bold colored process-lane banners",
+        "dark-tech":   "dark charcoal/navy background (#0d1117), neon electric-blue accent lines, glowing white station labels, subtle grid overlay",
+        "clean-white": "clean white background, light-gray station boxes with thin borders, blue accent arrows and lane headers — suitable for PowerPoint slides"
+    }[theme];
+
+    const aiPrefix = {
+        gemini:     "Generate a detailed technical diagram image with the following exact specifications:",
+        grok:       "Create a high-fidelity technical infographic image matching these specifications precisely:",
+        midjourney: "/imagine prompt: professional electronics manufacturing process flow diagram infographic,",
+        dalle:      "A highly detailed, accurate technical diagram:"
+    }[ai];
+
+    let p = `${aiPrefix}\n\n`;
+    p += `━━━ SUBJECT ━━━\n`;
+    p += `Professional Electronics Manufacturing Process Flow Diagram for: ${product}\n`;
+    if (desc) p += `Product Specifications: ${desc}\n`;
+    if (hasImage) p += `Visual Reference: Analyze the attached product photo — extract device shape, connector layout, PCB color, and material texture to accurately represent the product in the diagram.\n`;
+    p += `\n`;
+
+    p += `━━━ CANVAS & LAYOUT ━━━\n`;
+    p += `Format: Flat 2D technical infographic / process chart — NOT a 3D render, NOT a photograph, NOT an illustration.\n`;
+    p += `Aspect ratio: 16:9 widescreen (1920×1080 minimum resolution).\n`;
+    p += `Layout structure: ${layoutDesc}\n`;
+    p += `\n`;
+
+    p += `━━━ PROCESS LANES & STATIONS (in exact order) ━━━\n`;
+    laneBlocks.forEach((block, li) => {
+        p += `\n[LANE ${li+1}] ▶ ${block.name.toUpperCase()}\n`;
+        block.steps.forEach((s, i) => p += `  ${String(i+1).padStart(2,'0')}. ${s}\n`);
+    });
+    p += `\n`;
+
+    if (qcList.length) {
+        p += `━━━ QUALITY CONTROL & LOOP INDICATORS ━━━\n`;
+        qcList.forEach(q => p += `  • ${q}\n`);
+        p += `\n`;
+    }
+
+    if (vizList.length) {
+        p += `━━━ REQUIRED VISUAL ELEMENTS ━━━\n`;
+        vizList.forEach(v => p += `  • ${v}\n`);
+        p += `\n`;
+    }
+
+    p += `━━━ COLOR THEME & STYLING ━━━\n`;
+    p += `  • Background & theme: ${colorDesc}\n`;
+    p += `  • Station boxes: white or light-gray rounded rectangles, bold black station name, subtle drop shadow\n`;
+    p += `  • Flow arrows: thick bold directional arrows (→) between stations; DASHED arrows for NG/rework return loops\n`;
+    p += `  • Lane banners: large bold ITALIC colored text headers per section (e.g., "SMT & BLT Process", "EOL Test Process")\n`;
+    p += `  • OK/Pass markers: small green checkmark badges between stations\n`;
+    p += `  • NG/NOK markers: small red X badges at test station exits\n`;
+    p += `  • Failure loop arrows: thick orange dashed curved arrows arching back over the lane\n`;
+    p += `\n`;
+
+    p += `━━━ MANDATORY CONSTRAINTS ━━━\n`;
+    p += `  ✦ ALL text, labels, station names, annotations, and callouts MUST be in English only — ZERO Chinese or non-Latin characters.\n`;
+    p += `  ✦ This is a FLAT 2D diagram — do NOT render in 3D, do NOT add photography or realistic textures.\n`;
+    p += `  ✦ Do NOT add watermarks, stock borders, decorative frames, or logo placeholders.\n`;
+    p += `  ✦ Station boxes must be clearly legible — avoid overlapping text.\n`;
+    if (ai === 'midjourney') {
+        p += `  ✦ Midjourney params: --ar 16:9 --v 6.1 --style raw --q 2\n`;
+    }
+
+    return p;
+}
+
+function buildZH() {
+    const product  = document.getElementById('product-name').value.trim() || "[目標產品]";
+    const layout   = document.getElementById('layout-dir').value;
+    const theme    = document.getElementById('color-theme').value;
+    const hasImage = !document.getElementById('image-preview').classList.contains('hidden');
+
+    const laneBlocks = LANES.map(lane => {
+        const steps = lane.steps.filter(s => selectedSteps[lane.id].has(s.zh)).map(s => s.zh);
+        return steps.length ? `【${lane.zh}】\n  ${steps.join('\n  ')}` : null;
+    }).filter(Boolean);
+
+    const qcList  = QC_OPTIONS.filter(q => selectedQC.has(q.zh)).map(q => q.zh);
+    const vizList = VISUAL_OPTIONS.filter(v => selectedViz.has(v.zh)).map(v => v.zh);
+
+    const lMap = { "horizontal-snake":"雙層蛇形（上排右→左，下排左→右，左側U型大箭頭連接）", "two-row":"上下兩排平行流程+右側回流連接線", "horizontal-single":"單排水平左→右" };
+    const tMap = { "blue-pro":"藍色漸層廠務標準", "dark-tech":"深色科技感", "clean-white":"白底簡報風" };
+
+    let p = `請生成一張專業電子製造產線流程圖（平面2D資訊圖，非3D渲染）\n`;
+    p += `━━━━━━━━━━━━━━━━━━\n`;
+    p += `產品：${product}\n`;
+    if (hasImage) p += `（請參考附件圖片，提取產品外觀、接口與材質以精確呈現）\n`;
+    p += `\n版面：${lMap[layout]}\n`;
+    p += `色彩：${tMap[theme]}\n`;
+    p += `\n流程站點（依序）：\n${laneBlocks.join('\n\n')}\n\n`;
+    if (qcList.length) p += `品質標示：\n  • ${qcList.join('\n  • ')}\n\n`;
+    if (vizList.length) p += `視覺元素：\n  • ${vizList.join('\n  • ')}\n\n`;
+    p += `【強制規範】圖片內所有文字標籤必須使用英文，不得出現中文字。\n比例 16:9，高解析度，風格參考廠務 SOP 文件流程圖。`;
+    return p;
+}
+
+function updateOutput() {
+    const en = buildEN();
+    const zh = buildZH();
+    document.getElementById('prompt-en').textContent = en;
+    document.getElementById('prompt-zh').textContent = zh;
+    document.getElementById('token-count').textContent = `${en.length.toLocaleString()} chars`;
+}
+
+function copyPrompt(lang) {
+    const text = lang === 'en'
+        ? document.getElementById('prompt-en').textContent
+        : document.getElementById('prompt-zh').textContent;
+    navigator.clipboard.writeText(text).then(() => {
+        showToast(lang === 'en' ? '✅ 英文 Prompt 已複製！' : '✅ 中文 Prompt 已複製！');
+    });
+}
+
+function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.opacity = '1';
+    setTimeout(() => t.style.opacity = '0', 2200);
+}
+
+function clearAll() {
+    document.getElementById('product-name').value = "";
+    document.getElementById('product-desc').value = "";
+    LANES.forEach(l => { selectedSteps[l.id] = new Set(l.steps.map(s => s.zh)); });
+    selectedQC  = new Set(["OK / Pass 綠色通過箭頭","NG / NOK 紅色退件標示","Failure Verification Close Loop 橘色虛線迴路","MES 系統標籤（每段）","Scrap 報廢出口箭頭"]);
+    selectedViz = new Set(["大型藍色蛇形導覽箭頭","輸送帶線條連接所有工站","設備機台等距 3D 圖示","流程段標題大字斜體"]);
+    removeImage();
+    activeLane = "smt";
+    init();
+}
+
+window.onload = init;
+</script>
+</body>
+</html>
